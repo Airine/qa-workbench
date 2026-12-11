@@ -1,0 +1,32 @@
+services:
+  workbench:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    init: true
+    environment:
+      QA_ORIGIN: ${QA_ORIGIN:?Set the public HTTPS URL of QA Workbench (e.g. https://qa.example.com)}
+      QA_BIND: 0.0.0.0
+      QA_PORT: 43286
+      QA_DATA_DIR: /var/lib/qa-workbench
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?Set your GitHub OAuth App Client ID}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?Set your GitHub OAuth App Client Secret}
+      GITHUB_ALLOWED_ORGS: ${GITHUB_ALLOWED_ORGS:-}
+      GITHUB_ALLOWED_USERS: ${GITHUB_ALLOWED_USERS:-}
+      GITHUB_REVIEWERS: ${GITHUB_REVIEWERS:-}
+      QA_CI_TOKEN: ${QA_CI_TOKEN:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+      GITHUB_APP_INSTALLATION_ID: ${GITHUB_APP_INSTALLATION_ID:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+    ports:
+      - "127.0.0.1:43286:43286"
+    volumes:
+      - qa-workbench-data:/var/lib/qa-workbench
+    security_opt:
+      - "no-new-privileges:true"
+    restart: unless-stopped
+
+volumes:
+  qa-workbench-data:

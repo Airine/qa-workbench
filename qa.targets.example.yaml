@@ -1,0 +1,35 @@
+# Example Target definitions seeded into QA Workbench via QA_TARGETS_FILE=qa.targets.yaml
+# Targets can also be created and edited directly in the Workbench UI.
+
+targets:
+  - id: vod-studio
+    name: "VOD Dubbing & Media Studio"
+    baseUrl: "https://app.example.com"
+    allowedOrigins:
+      - "https://app.example.com"
+    entryPath: "/vod"
+    auth:
+      loginPaths:
+        - "/login"
+        - "/signin"
+        - "/auth"
+      loginSelectors:
+        - "input[type=password]"
+        - "input[autocomplete=one-time-code]"
+      readySelector: "main, [role=main], h1"
+    routes:
+      library:
+        path: "/vod"
+        label: "VOD Media Library"
+      upload:
+        path: "/vod/upload"
+        label: "Upload & Dubbing Setup"
+      jobs:
+        path: "/vod/jobs"
+        label: "Processing Jobs"
+    privacyMask:
+      mode: "selectors"
+      selectors:
+        - "[data-qa-redact]"
+        - ".account-email"
+    fixturesDir: "./test-media"

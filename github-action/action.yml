@@ -1,0 +1,58 @@
+name: "QA Workbench Gate"
+description: "Trigger BYOA QA scenario suites on QA Workbench and sync results with GitHub Checks & PR comments."
+inputs:
+  workbench-url:
+    description: "Base URL of your QA Workbench server (e.g. https://qa.example.com)"
+    required: true
+  api-token:
+    description: "QA_CI_TOKEN configured on the QA Workbench server"
+    required: true
+  target:
+    description: "Target ID in QA Workbench (e.g. vod-staging)"
+    required: true
+  override-url:
+    description: "Optional preview deployment URL overriding the target baseUrl"
+    required: false
+    default: ""
+  tags:
+    description: "Comma-separated scenario tags to run (e.g. smoke,vod)"
+    required: false
+    default: ""
+  scenarios:
+    description: "Comma-separated specific scenario IDs to run"
+    required: false
+    default: ""
+  published-only:
+    description: "Run only published scenario revisions (true/false)"
+    required: false
+    default: "true"
+  runner-id:
+    description: "Optional specific BYOA runner UUID (defaults to any available online runner)"
+    required: false
+    default: ""
+  check-name:
+    description: "GitHub Check Run display name"
+    required: false
+    default: "QA Workbench"
+  wait:
+    description: "Wait for suite completion inside the Action job (false lets Workbench manage GitHub Checks asynchronously)"
+    required: false
+    default: "false"
+  timeout-minutes:
+    description: "Maximum minutes to wait when wait=true"
+    required: false
+    default: "30"
+  fail-on-needs-review:
+    description: "Exit non-zero when wait=true and suite finishes in needs_review"
+    required: false
+    default: "true"
+outputs:
+  suite-id:
+    description: "Created CI Suite UUID in QA Workbench"
+  status:
+    description: "Suite status at Action completion"
+  workbench-url:
+    description: "Link to inspect runs in QA Workbench"
+runs:
+  using: "node24"
+  main: "index.mjs"

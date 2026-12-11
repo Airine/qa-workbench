@@ -1,0 +1,64 @@
+{
+  "type": "object",
+  "properties": {
+    "title": { "type": "string" },
+    "description": { "type": "string" },
+    "role": { "type": "string" },
+    "questions": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "contract": {
+      "type": "object",
+      "properties": {
+        "objective": { "type": "string" },
+        "allowWriteActions": { "type": "boolean" },
+        "maxActionsPerMilestone": { "type": "integer" },
+        "milestones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": { "type": "string" },
+              "mode": {
+                "type": "string",
+                "enum": ["goal", "navigate", "reload"]
+              },
+              "goal": { "type": "string" },
+              "path": { "type": "string" },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "url_contains",
+                        "visible_text",
+                        "text_absent",
+                        "element_visible",
+                        "media_playable",
+                        "api_status"
+                      ]
+                    },
+                    "label": { "type": "string" },
+                    "value": { "type": "string" }
+                  },
+                  "required": ["kind", "label", "value"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["title", "mode", "goal", "path", "checks"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["objective", "allowWriteActions", "maxActionsPerMilestone", "milestones"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["title", "description", "role", "questions", "contract"],
+  "additionalProperties": false
+}
