@@ -26,6 +26,7 @@
     "test": "NO_PROXY=127.0.0.1,localhost,::1 no_proxy=127.0.0.1,localhost,::1 node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "esbuild": "0.28.2",
     "fflate": "0.8.3",
     "yaml": "2.9.1"
   },
@@ -35,7 +36,6 @@
     "@types/react-dom": "19.3.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
-    "esbuild": "0.28.2",
     "lucide-react": "1.70.0",
     "radix-ui": "1.8.1",
     "react": "19.3.1",

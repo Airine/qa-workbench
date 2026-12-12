@@ -106,7 +106,7 @@ export async function createQaServer({
       const method = req.method;
 
       // 1. Static UI assets (served before auth so the UI can render the GitHub Sign-in page cleanly)
-      if (method === 'GET' && (path === '/' || /^\/assets\/[\w.-]+\.(?:js|css|woff2|svg)$/.test(path))) {
+      if (['GET', 'HEAD'].includes(method) && (path === '/' || /^\/assets\/[\w.-]+\.(?:js|css|woff2|svg)$/.test(path))) {
         const file = path === '/' ? 'index.html' : path.slice(1);
         const bytes = await readFile(new URL(file, clientRoot)).catch(error => {
           if (error.code === 'ENOENT') throw new QaError('Workbench asset not found.', 404);
@@ -114,16 +114,22 @@ export async function createQaServer({
         });
         if (file === 'index.html') {
           const nonce = randomBytes(18).toString('base64');
+          const html = Buffer.from(bytes.toString('utf8').replaceAll('__QA_STYLE_NONCE__', nonce));
           res.writeHead(200, {
             ...baseSecurityHeaders,
             'Content-Type': fileTypes['.html'],
+            'Content-Length': html.byteLength,
             'Content-Security-Policy':
               baseSecurityHeaders['Content-Security-Policy'] + `; style-src-elem 'self' 'nonce-${nonce}'`,
           });
-          return res.end(bytes.toString('utf8').replaceAll('__QA_STYLE_NONCE__', nonce));
+          return res.end(method === 'HEAD' ? undefined : html);
         }
-        res.writeHead(200, {...baseSecurityHeaders, 'Content-Type': fileTypes[extname(file)]});
-        return res.end(bytes);
+        res.writeHead(200, {
+          ...baseSecurityHeaders,
+          'Content-Type': fileTypes[extname(file)],
+          'Content-Length': bytes.byteLength,
+        });
+        return res.end(method === 'HEAD' ? undefined : bytes);
       }
 
       // 2. GitHub OAuth endpoints & auth status
