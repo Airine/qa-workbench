@@ -35,7 +35,9 @@ export function createAuthManager({store, origin, env = process.env, local = fal
   const clientSecret = (env.GITHUB_CLIENT_SECRET || '').trim();
   const oauthEnabled = Boolean(clientId && clientSecret);
   if (!local && !oauthEnabled) {
-    throw new Error('Server mode requires GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET for GitHub OAuth.');
+    console.warn(
+      'Warning: QA Workbench started in server mode without GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET. All UI sign-ins remain locked until GitHub OAuth is configured.',
+    );
   }
   const allowedOrgs = new Set(splitList(env.GITHUB_ALLOWED_ORGS));
   const allowedUsers = new Set(splitList(env.GITHUB_ALLOWED_USERS));
