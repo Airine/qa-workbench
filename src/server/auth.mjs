@@ -114,7 +114,7 @@ export function createAuthManager({store, origin, env = process.env, local = fal
       },
       redirect_url: new URL('/auth/github/setup/callback', origin).href,
       callback_urls: [new URL('/auth/github/callback', origin).href],
-      public: false,
+      public: true,
       default_permissions: {
         checks: 'write',
         pull_requests: 'write',
