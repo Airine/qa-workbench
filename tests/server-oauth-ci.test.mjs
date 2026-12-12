@@ -516,3 +516,92 @@ test('full lifecycle: GitHub OAuth, multi-agent BYOA protocol, login handoff, CI
     await rm(dir, {recursive: true, force: true});
   }
 });
+
+test('1-click GitHub App manifest setup rejects unauthorized owners and persists credentials for allowed owners', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'qa-manifest-setup-'));
+  let manifestOwner = 'intruder';
+  const fakeFetch = async url => {
+    if (String(url).includes('/app-manifests/')) {
+      return Response.json({
+        id: 888999,
+        slug: 'qa-workbench-test',
+        owner: {login: manifestOwner},
+        client_id: 'Iv23liTestClientId',
+        client_secret: 'secret_from_manifest',
+        webhook_secret: 'whsec_from_manifest',
+        pem: '-----BEGIN RSA PRIVATE KEY-----\nMOCK\n-----END RSA PRIVATE KEY-----',
+      });
+    }
+    throw new Error('Unexpected URL: ' + url);
+  };
+
+  let store;
+  let server;
+  try {
+    store = openStore(join(dir, 'workbench.sqlite'));
+    const env = {GITHUB_ALLOWED_USERS: 'Airine', GITHUB_ALLOWED_ORGS: 'acme-org'};
+    const port = await new Promise((resolvePort, reject) => {
+      createQaServer({
+        store,
+        origin: new URL('http://127.0.0.1:0'),
+        local: false,
+        env,
+        fetchImpl: fakeFetch,
+        skipStaticCheck: true,
+      }).then(s => {
+        s.listen(0, '127.0.0.1', () => {
+          const p = s.address().port;
+          s.close(() => resolvePort(p));
+        });
+      }, reject);
+    });
+    const origin = new URL(`http://127.0.0.1:${port}`);
+    server = await createQaServer({
+      store,
+      origin,
+      local: false,
+      env,
+      fetchImpl: fakeFetch,
+      skipStaticCheck: true,
+    });
+    await new Promise((done, reject) => server.once('error', reject).listen(port, '127.0.0.1', done));
+
+    const st0 = await (await fetch(`${origin.origin}/api/auth/status`)).json();
+    assert.equal(st0.oauthEnabled, false);
+    assert.equal(st0.setupAvailable, true);
+
+    const setupPage = await fetch(`${origin.origin}/auth/github/setup`);
+    assert.equal(setupPage.status, 200);
+    const setupCookie = setupPage.headers.getSetCookie()[0].split(';')[0];
+    const html = await setupPage.text();
+    const stateMatch = html.match(/apps\/new\?state=([^"&]+)/);
+    assert.ok(stateMatch);
+    const state = decodeURIComponent(stateMatch[1]);
+
+    // Unauthorized GitHub account attempting to claim setup must be rejected with 403
+    const badCb = await fetch(
+      `${origin.origin}/auth/github/setup/callback?code=temp_code_1&state=${encodeURIComponent(state)}`,
+      {redirect: 'manual', headers: {Cookie: setupCookie}},
+    );
+    assert.equal(badCb.status, 403);
+    assert.equal(store.getSetting('github_client_id'), '');
+
+    // Authorized owner ('Airine') succeeds, stores credentials, and redirects straight to /auth/github
+    manifestOwner = 'Airine';
+    const goodCb = await fetch(
+      `${origin.origin}/auth/github/setup/callback?code=temp_code_2&state=${encodeURIComponent(state)}`,
+      {redirect: 'manual', headers: {Cookie: setupCookie}},
+    );
+    assert.equal(goodCb.status, 302);
+    assert.equal(goodCb.headers.get('location'), '/auth/github');
+    assert.equal(store.getSetting('github_client_id'), 'Iv23liTestClientId');
+
+    const st1 = await (await fetch(`${origin.origin}/api/auth/status`)).json();
+    assert.equal(st1.oauthEnabled, true);
+    assert.equal(st1.setupAvailable, false);
+  } finally {
+    if (server) await new Promise(done => server.close(done));
+    store?.close();
+    await rm(dir, {recursive: true, force: true});
+  }
+});

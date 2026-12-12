@@ -9,6 +9,7 @@ export interface Actor {
 export interface AuthStatus {
   authenticated: boolean;
   oauthEnabled: boolean;
+  setupAvailable?: boolean;
   actor: Actor | null;
 }
 

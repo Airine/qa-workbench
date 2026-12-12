@@ -237,6 +237,11 @@ export function openStore(dbPath, {artifactsDir, initialTargets = [], onRunChang
       expires INTEGER NOT NULL,
       created TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated TEXT NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS runs_queue ON runs(status, runner_id, created);
     CREATE INDEX IF NOT EXISTS runs_suite ON runs(suite_id);
     CREATE INDEX IF NOT EXISTS runs_revision_status ON runs(scenario_id, version, status);
@@ -371,6 +376,20 @@ export function openStore(dbPath, {artifactsDir, initialTargets = [], onRunChang
     if (typeof token === 'string' && token) {
       write('DELETE FROM sessions WHERE token_hash=?', sha256(token));
     }
+  }
+
+  function getSetting(key) {
+    return one('SELECT value FROM settings WHERE key=?', key)?.value ?? '';
+  }
+
+  function setSetting(key, value) {
+    write(
+      `INSERT INTO settings(key, value, updated) VALUES (?,?,?)
+       ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated=excluded.updated`,
+      key,
+      String(value ?? ''),
+      now(),
+    );
   }
 
   // --- Scenarios & Revisions ---
@@ -1260,10 +1279,12 @@ export function openStore(dbPath, {artifactsDir, initialTargets = [], onRunChang
     target: getTarget,
     saveTarget,
     deleteTarget,
-    // Auth
+    // Auth & Settings
     createSession,
     authenticateSession,
     deleteSession,
+    getSetting,
+    setSetting,
     // Scenarios
     create: createScenario,
     library,

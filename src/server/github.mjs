@@ -60,42 +60,61 @@ function badgeFor(status) {
 
 export function createGithubSync({store, origin, env = process.env, fetchImpl = fetch}) {
   const staticToken = (env.GITHUB_TOKEN || '').trim();
-  const appId = (env.GITHUB_APP_ID || '').trim();
-  const privateKey = (env.GITHUB_APP_PRIVATE_KEY || '').replace(/\\n/g, '\n').trim();
-  const installationId = (env.GITHUB_APP_INSTALLATION_ID || '').trim();
-  const webhookSecret = (env.GITHUB_WEBHOOK_SECRET || '').trim();
-  const enabled = Boolean(staticToken || (appId && privateKey && installationId));
+  const getAppId = () => (env.GITHUB_APP_ID || store.getSetting?.('github_app_id') || '').trim();
+  const getPrivateKey = () =>
+    (env.GITHUB_APP_PRIVATE_KEY || store.getSetting?.('github_app_private_key') || '')
+      .replace(/\\n/g, '\n')
+      .trim();
+  const configuredInstallId = (env.GITHUB_APP_INSTALLATION_ID || '').trim();
+  const getWebhookSecret = () =>
+    (env.GITHUB_WEBHOOK_SECRET || store.getSetting?.('github_webhook_secret') || '').trim();
+  const isEnabled = () => Boolean(staticToken || (getAppId() && getPrivateKey()));
 
-  let cachedInstallToken = null;
-  let cachedExpires = 0;
+  const cachedTokens = new Map();
 
-  async function resolveToken() {
+  async function resolveToken(owner, repo) {
     if (staticToken) return staticToken;
-    if (!enabled) return null;
-    if (cachedInstallToken && Date.now() < cachedExpires - 60_000) return cachedInstallToken;
+    const appId = getAppId();
+    const privateKey = getPrivateKey();
+    if (!appId || !privateKey) return null;
+
+    const cacheKey = configuredInstallId || `${owner}/${repo}`;
+    const cached = cachedTokens.get(cacheKey);
+    if (cached && Date.now() < cached.expires - 60_000) return cached.token;
+
     const jwt = mintGithubAppJwt(appId, privateKey);
+    const jwtHeaders = {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${jwt}`,
+      'User-Agent': 'qa-workbench',
+      'X-GitHub-Api-Version': '2022-11-28',
+    };
+
+    let installId = configuredInstallId;
+    if (!installId && owner && repo) {
+      const instRes = await fetchImpl(
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/installation`,
+        {headers: jwtHeaders, signal: AbortSignal.timeout(15_000)},
+      );
+      if (!instRes.ok) return null;
+      const inst = await instRes.json();
+      installId = String(inst?.id || '');
+    }
+    if (!installId) return null;
+
     const res = await fetchImpl(
-      `https://api.github.com/app/installations/${encodeURIComponent(installationId)}/access_tokens`,
-      {
-        method: 'POST',
-        headers: {
-          Accept: 'application/vnd.github+json',
-          Authorization: `Bearer ${jwt}`,
-          'User-Agent': 'qa-workbench',
-          'X-GitHub-Api-Version': '2022-11-28',
-        },
-        signal: AbortSignal.timeout(15_000),
-      },
+      `https://api.github.com/app/installations/${encodeURIComponent(installId)}/access_tokens`,
+      {method: 'POST', headers: jwtHeaders, signal: AbortSignal.timeout(15_000)},
     );
     if (!res.ok) throw new Error(`GitHub App token exchange returned HTTP ${res.status}`);
     const body = await res.json();
-    cachedInstallToken = body.token;
-    cachedExpires = body.expires_at ? Date.parse(body.expires_at) : Date.now() + 45 * 60_000;
-    return cachedInstallToken;
+    const expires = body.expires_at ? Date.parse(body.expires_at) : Date.now() + 45 * 60_000;
+    cachedTokens.set(cacheKey, {token: body.token, expires});
+    return body.token;
   }
 
-  async function ghRequest(path, method, payload) {
-    const token = await resolveToken();
+  async function ghRequest(owner, repo, path, method, payload) {
+    const token = await resolveToken(owner, repo);
     if (!token) return null;
     const res = await fetchImpl(`https://api.github.com${path}`, {
       method,
@@ -138,7 +157,7 @@ export function createGithubSync({store, origin, env = process.env, fetchImpl = 
   async function syncSuite(suiteId) {
     const suite = store.ciSuite(suiteId);
     const gh = suite.github;
-    if (!enabled || !gh) return;
+    if (!isEnabled() || !gh) return;
     const mapped = mapStatusToCheck(suite.status);
     const detailsUrl =
       suite.runs.length === 1
@@ -170,9 +189,9 @@ export function createGithubSync({store, origin, env = process.env, fetchImpl = 
     };
 
     if (suite.checkRunId) {
-      await ghRequest(`/repos/${gh.owner}/${gh.repo}/check-runs/${suite.checkRunId}`, 'PATCH', checkPayload);
+      await ghRequest(gh.owner, gh.repo, `/repos/${gh.owner}/${gh.repo}/check-runs/${suite.checkRunId}`, 'PATCH', checkPayload);
     } else {
-      const created = await ghRequest(`/repos/${gh.owner}/${gh.repo}/check-runs`, 'POST', checkPayload);
+      const created = await ghRequest(gh.owner, gh.repo, `/repos/${gh.owner}/${gh.repo}/check-runs`, 'POST', checkPayload);
       if (created?.id) store.setSuiteGithubIds(suite.id, {checkRunId: created.id});
     }
 
@@ -180,9 +199,9 @@ export function createGithubSync({store, origin, env = process.env, fetchImpl = 
       const marker = `<!-- qa-workbench-suite:${suite.id} -->`;
       const body = `${marker}\n### QA Workbench · ${badgeFor(suite.status)}\n\n${summary}`;
       if (suite.commentId) {
-        await ghRequest(`/repos/${gh.owner}/${gh.repo}/issues/comments/${suite.commentId}`, 'PATCH', {body});
+        await ghRequest(gh.owner, gh.repo, `/repos/${gh.owner}/${gh.repo}/issues/comments/${suite.commentId}`, 'PATCH', {body});
       } else {
-        const comment = await ghRequest(`/repos/${gh.owner}/${gh.repo}/issues/${gh.prNumber}/comments`, 'POST', {body});
+        const comment = await ghRequest(gh.owner, gh.repo, `/repos/${gh.owner}/${gh.repo}/issues/${gh.prNumber}/comments`, 'POST', {body});
         if (comment?.id) store.setSuiteGithubIds(suite.id, {commentId: comment.id});
       }
     }
@@ -190,7 +209,7 @@ export function createGithubSync({store, origin, env = process.env, fetchImpl = 
 
   async function syncSingleRun(run) {
     const gh = run.github;
-    if (!enabled || !gh) return;
+    if (!isEnabled() || !gh) return;
     const mapped = mapStatusToCheck(run.status);
     const replayUrl = new URL(`/#/run/${run.id}`, origin).href;
     const summaryLines = [
@@ -215,15 +234,15 @@ export function createGithubSync({store, origin, env = process.env, fetchImpl = 
       },
     };
     if (run.checkRunId) {
-      await ghRequest(`/repos/${gh.owner}/${gh.repo}/check-runs/${run.checkRunId}`, 'PATCH', payload);
+      await ghRequest(gh.owner, gh.repo, `/repos/${gh.owner}/${gh.repo}/check-runs/${run.checkRunId}`, 'PATCH', payload);
     } else {
-      const created = await ghRequest(`/repos/${gh.owner}/${gh.repo}/check-runs`, 'POST', payload);
+      const created = await ghRequest(gh.owner, gh.repo, `/repos/${gh.owner}/${gh.repo}/check-runs`, 'POST', payload);
       if (created?.id) store.setRunCheckId(run.id, created.id);
     }
   }
 
   async function onRunChanged(runId) {
-    if (!enabled) return;
+    if (!isEnabled()) return;
     try {
       const run = store.run(runId);
       if (run.suiteId) await syncSuite(run.suiteId);
@@ -234,6 +253,7 @@ export function createGithubSync({store, origin, env = process.env, fetchImpl = 
   }
 
   function verifyWebhookSignature(rawBytes, signatureHeader) {
+    const webhookSecret = getWebhookSecret();
     if (!webhookSecret) throw new QaError('GitHub webhook secret is not configured.', 503);
     const provided = String(signatureHeader || '');
     const expected = 'sha256=' + createHmac('sha256', webhookSecret).update(rawBytes).digest('hex');
@@ -273,8 +293,12 @@ export function createGithubSync({store, origin, env = process.env, fetchImpl = 
   }
 
   return {
-    enabled,
-    webhookEnabled: Boolean(webhookSecret),
+    get enabled() {
+      return isEnabled();
+    },
+    get webhookEnabled() {
+      return Boolean(getWebhookSecret());
+    },
     onRunChanged,
     verifyWebhookSignature,
     handleWebhook,

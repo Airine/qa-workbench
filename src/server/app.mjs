@@ -132,7 +132,13 @@ export async function createQaServer({
         return res.end(method === 'HEAD' ? undefined : bytes);
       }
 
-      // 2. GitHub OAuth endpoints & auth status
+      // 2. GitHub OAuth & 1-Click GitHub App Manifest setup endpoints
+      if (method === 'GET' && path === '/auth/github/setup') {
+        return auth.startGithubSetup(res);
+      }
+      if (method === 'GET' && path === '/auth/github/setup/callback') {
+        return await auth.completeGithubSetup(req, res, url);
+      }
       if (method === 'GET' && path === '/auth/github') {
         return auth.startGithubLogin(res);
       }
@@ -148,6 +154,7 @@ export async function createQaServer({
         return respond(res, 200, {
           authenticated: Boolean(actor),
           oauthEnabled: auth.oauthEnabled,
+          setupAvailable: auth.setupAvailable,
           actor,
         });
       }
